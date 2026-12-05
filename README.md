@@ -63,11 +63,16 @@ y = dataframe['Class']
 
 This ensures that the anomaly detection model does not have access to the actual fraud labels during training.
 
-The input features were then scaled using **MinMaxScaler**.
+The data was first split into 80% training and 20% test sets (stratified by Class). The input features were then scaled using MinMaxScaler, fit on the training set only to avoid data leakage.
 
 ```python
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
 scaler = MinMaxScaler()
-X_scaled = scaler.fit_transform(X)
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
 ```
 
 This transforms the numerical features to a comparable scale.
@@ -85,10 +90,11 @@ isolation_forest = IsolationForest(
 )
 ```
 
-The model was trained using only the scaled input features:
+The model was trained using only the scaled training features and then used to predict on the test set:
 
 ```python
-isolation_forest.fit(X_scaled)
+isolation_forest.fit(X_train_scaled)
+predictions = isolation_forest.predict(X_test_scaled)
 ```
 
 Isolation Forest originally returns:
@@ -107,16 +113,16 @@ so that they could later be compared with the hidden `Class` labels.
 
 ## 🎯 Model Evaluation
 
-After training was completed, the hidden `Class` labels were revealed and compared with the anomalies detected by Isolation Forest.
+After training was completed, the hidden Class labels of the test set were revealed and compared with the anomalies detected by Isolation Forest on the test set.
 
 The model achieved:
 
 | Metric    |     Result |
 | --------- | ---------: |
-| Accuracy  | **96.64%** |
-| Precision |  **4.07%** |
-| Recall    | **81.91%** |
-| F1 Score  |  **7.76%** |
+| Accuracy  | **96.66%** |
+| Precision |  **4.22%** |
+| Recall    | **84.69%** |
+| F1 Score  |  **8.03%** |
 
 A confusion matrix was also used to examine the model's predictions in more detail.
 
@@ -124,11 +130,11 @@ A confusion matrix was also used to examine the model's predictions in more deta
 
 ## 🧠 Results and Insights
 
-The most important result is the model's **81.91% recall**.
+The most important result is the model's **84.69% recall**.
 
-This means that Isolation Forest successfully detected approximately **82% of the actual fraudulent transactions**.
+This means that Isolation Forest successfully detected approximately **approximately 85% of the actual fraudulent transactions**.
 
-However, the model achieved only **4.07% precision**. This means that many transactions identified as anomalies were actually normal transactions.
+However, the model achieved only **4.22% precision**. This means that many transactions identified as anomalies were actually normal transactions.
 
 Therefore, the model demonstrates the following tradeoff:
 
@@ -136,7 +142,7 @@ Therefore, the model demonstrates the following tradeoff:
 
 The F1 score is consequently low because it balances the high recall with the low precision.
 
-Although the model achieved **96.64% accuracy**, accuracy is not the most informative metric for this dataset because the classes are extremely imbalanced. Since most transactions are normal, a high overall accuracy can be achieved even when fraud detection performance is limited.
+Although the model achieved **96.66% accuracy**, accuracy is not the most informative metric for this dataset because the classes are extremely imbalanced. Since most transactions are normal, a high overall accuracy can be achieved even when fraud detection performance is limited.
 
 ---
 
@@ -146,7 +152,7 @@ Although the model achieved **96.64% accuracy**, accuracy is not the most inform
 * Transaction amounts are strongly right-skewed.
 * Several features contain extreme values that may be useful for anomaly detection.
 * Isolation Forest can identify unusual transactions without using fraud labels during training.
-* The model detected approximately **82% of actual fraud cases**.
+* The model detected approximately **85% of actual fraud cases**.
 * The model generated many false positives, resulting in low precision.
 * Precision, recall, F1-score, and the confusion matrix provide more meaningful information than accuracy alone for this imbalanced dataset.
 
@@ -193,7 +199,7 @@ Future improvements could include:
 
 This project demonstrates how unsupervised learning can be used to identify potentially fraudulent credit card transactions without exposing the model to fraud labels during training.
 
-Isolation Forest achieved **high recall (81.91%)**, showing that it was able to detect most fraudulent transactions. However, its **low precision (4.07%)** indicates that many normal transactions were also flagged as anomalies.
+Isolation Forest achieved **high recall (84.69%)**, showing that it was able to detect most fraudulent transactions. However, its **low precision (4.22%)** indicates that many normal transactions were also flagged as anomalies.
 
 The results demonstrate an important challenge in real-world fraud detection: detecting rare fraudulent behavior while minimizing false alarms.
 
