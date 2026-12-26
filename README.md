@@ -1,206 +1,175 @@
-# 💳 Anomaly Detection in Credit Card Transactions
+# Credit Card Fraud Detection using Anomaly Detection
 
-## 📌 Project Overview
+## Project Overview
 
-This project uses **unsupervised machine learning** to detect potentially fraudulent credit card transactions.
+This project detects potentially fraudulent credit card transactions. It is an **unsupervised anomaly detection** problem: the model learns what transactions usually look like, without using the fraud labels, and flags the ones that look unusual. The labels are used only to evaluate the results.
 
-The main objective is to identify transactions that behave differently from the majority without using the fraud label during model training.
-
-The `Class` column is therefore hidden from the model and used only after training to evaluate how well the detected anomalies correspond to actual fraudulent transactions.
+The main model is **Isolation Forest**. On the test set it catches **52% of fraud cases** with **17% precision**, while flagging only 303 of 56,962 transactions. One-Class SVM was also compared and performed better.
 
 ---
 
-## 📊 Dataset
+## Dataset
 
-The project uses the **Credit Card Fraud Detection** dataset from Kaggle.
+- **Source:** [Credit Card Fraud Detection (Kaggle)](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) (`creditcard.csv`)
+- **Size:** 284,807 transactions, 31 columns
+- **Features:** `Time`, `Amount` and `V1` to `V28` (anonymized PCA features)
+- **Label:** `Class` (0 = normal, 1 = fraud)
+- **Fraud rate:** 492 transactions, about 0.17%
 
-The dataset contains:
-
-* **284,807 transactions**
-* **31 columns**
-* `Time` — time elapsed between transactions
-* `Amount` — transaction amount
-* `V1` to `V28` — anonymized PCA-transformed numerical features
-* `Class` — actual transaction label:
-
-  * `0` = Normal transaction
-  * `1` = Fraudulent transaction
-
-The dataset is highly imbalanced, with fraudulent transactions representing only a very small proportion of all transactions.
+The dataset is too large for this repository, so it is not included. Download it from Kaggle and place `creditcard.csv` in the project's root folder, next to `anomalyDetection.ipynb`.
 
 ---
 
-## 🔍 Exploratory Data Analysis
+## Project Structure
 
-Exploratory Data Analysis was performed before training the anomaly detection model.
-
-The analysis included:
-
-* Inspecting the dataset shape and structure
-* Checking data types
-* Checking for missing values
-* Visualizing the distribution of all numerical features
-* Examining the `Time` and `Amount` distributions
-* Examining the distribution of normal and fraudulent transactions
-* Using boxplots to identify potential outliers
-
-The dataset contained **no missing values**.
-
-The `Amount` feature showed a strongly right-skewed distribution with some very large transaction values. Several of the PCA features also contained extreme observations.
-
-These outliers were **not removed**, because unusual observations may represent the anomalies that the model is intended to detect.
+| File | Description |
+|------|-------------|
+| `anomalyDetection.ipynb` | The full analysis and models |
+| `creditcard.csv` | Dataset (download it from Kaggle) |
+| `requirements.txt` | Required packages and their versions |
+| `images/` | Charts shown in this README |
 
 ---
 
-## ⚖️ Preprocessing
+## How to Run
 
-The `Class` column was separated from the input features before model training:
+1. Install Python 3.13.
+2. Download `creditcard.csv` as described above.
+3. Install the requirements:
 
-```python
-X = dataframe.drop(columns=['Class'])
-y = dataframe['Class']
+```
+pip install -r requirements.txt
 ```
 
-This ensures that the anomaly detection model does not have access to the actual fraud labels during training.
-
-The data was first split into 80% training and 20% test sets (stratified by Class). The input features were then scaled using MinMaxScaler, fit on the training set only to avoid data leakage.
-
-```python
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42, stratify=y
-)
-
-scaler = MinMaxScaler()
-X_train_scaled = scaler.fit_transform(X_train)
-X_test_scaled = scaler.transform(X_test)
-```
-
-This transforms the numerical features to a comparable scale.
+4. Open `anomalyDetection.ipynb` and run all cells from top to bottom.
 
 ---
 
-## 🌲 Isolation Forest
+## Workflow
 
-**Isolation Forest** was used as the unsupervised anomaly detection algorithm.
+### 1. Data Exploration
 
-```python
-isolation_forest = IsolationForest(
-    contamination='auto',
-    random_state=42
-)
-```
+We used `head()`, `shape` and `info()` to understand the data. There are **no missing values**, and all features are numeric.
 
-The model was trained using only the scaled training features and then used to predict on the test set:
+### 2. Data Visualization
 
-```python
-isolation_forest.fit(X_train_scaled)
-predictions = isolation_forest.predict(X_test_scaled)
-```
+The classes are extremely imbalanced. The fraud bar is barely visible next to the normal one.
 
-Isolation Forest originally returns:
+![Class distribution](images/class_distribution.png)
 
-* `1` = Normal
-* `-1` = Anomaly
+Comparing the two classes shows what makes fraud different. Each class is shown as a density, so the small fraud class stays visible.
 
-The predictions were converted to:
+![Fraud compared with normal](images/fraud_vs_normal.png)
 
-* `0` = Normal
-* `1` = Anomaly
+| Feature | What the chart shows |
+|---------|----------------------|
+| V4 | Fraud tends to have higher values |
+| V12, V14, V17 | Fraud tends to have lower and more spread out values |
+| Amount | The two classes overlap, so amount alone does not separate them |
 
-so that they could later be compared with the hidden `Class` labels.
+### 3. Data Preprocessing
 
----
+`Class` is separated from the features, and the data is split with stratification:
 
-## 🎯 Model Evaluation
+| Set | Transactions | Used for |
+|-----|--------------|----------|
+| Training | 182,276 | Fitting the scaler and the model |
+| Validation | 45,569 | Choosing the threshold |
+| Test | 56,962 | Final evaluation |
 
-After training was completed, the hidden Class labels of the test set were revealed and compared with the anomalies detected by Isolation Forest on the test set.
+`MinMaxScaler` is fitted on the training set only, which prevents **data leakage**.
 
-The model achieved:
+### 4. Outlier Check
 
-| Metric    |     Result |
-| --------- | ---------: |
-| Accuracy  | **96.66%** |
-| Precision |  **4.22%** |
-| Recall    | **84.69%** |
-| F1 Score  |  **8.03%** |
+Boxplots show extreme values in several features. **They were not removed**, because unusual transactions may be exactly the fraud we want to detect.
 
-A confusion matrix was also used to examine the model's predictions in more detail.
+### 5. Model Training
 
----
+**Isolation Forest** isolates transactions with random splits. Unusual transactions need fewer splits, so they get a higher anomaly score. It was chosen because it needs no labels and handles large datasets well.
 
-## 🧠 Results and Insights
+### 6. Threshold Selection
 
-The most important result is the model's **84.69% recall**.
-
-This means that Isolation Forest successfully detected approximately **approximately 85% of the actual fraudulent transactions**.
-
-However, the model achieved only **4.22% precision**. This means that many transactions identified as anomalies were actually normal transactions.
-
-Therefore, the model demonstrates the following tradeoff:
-
-> **Isolation Forest detects a large proportion of fraudulent transactions, but it also produces many false-positive fraud alerts.**
-
-The F1 score is consequently low because it balances the high recall with the low precision.
-
-Although the model achieved **96.66% accuracy**, accuracy is not the most informative metric for this dataset because the classes are extremely imbalanced. Since most transactions are normal, a high overall accuracy can be achieved even when fraud detection performance is limited.
+Instead of `contamination="auto"`, each transaction gets a score from `-score_samples()`. The cutoff is set on the validation set so that the **top 0.5%** of scores are flagged, and it is then applied to the test set.
 
 ---
 
-## 💡 Key Findings
+## Results
 
-* Credit card fraud is extremely rare compared with normal transactions.
-* Transaction amounts are strongly right-skewed.
-* Several features contain extreme values that may be useful for anomaly detection.
-* Isolation Forest can identify unusual transactions without using fraud labels during training.
-* The model detected approximately **85% of actual fraud cases**.
-* The model generated many false positives, resulting in low precision.
-* Precision, recall, F1-score, and the confusion matrix provide more meaningful information than accuracy alone for this imbalanced dataset.
+### Model Evaluation
+
+Isolation Forest on the test set:
+
+| Metric | Result | Meaning |
+|--------|--------|---------|
+| Precision | 16.8% | Of the flagged transactions, how many were fraud |
+| Recall | 52.0% | Of the fraud cases, how many were caught |
+| F1 Score | 25.4% | Balance of precision and recall |
+| Average Precision | 0.179 | How well fraud is ranked above normal, across all thresholds |
+| Accuracy | 99.48% | Share of correct predictions |
+
+Accuracy is misleading here. A model that never flags anything would reach **99.83%** accuracy and catch no fraud.
+
+### Confusion Matrix
+
+| | Predicted: normal | Predicted: fraud |
+|---|---|---|
+| **Actual: normal** | 56,612 | 252 |
+| **Actual: fraud** | 47 | 51 |
+
+![Confusion matrix](images/confusion_matrix.png)
+
+### Precision-Recall Curve
+
+![Precision-recall curve](images/precision_recall_curve.png)
+
+### Effect of the Threshold
+
+| Version | Flagged | Fraud caught (of 98) | False alarms | Precision | Recall |
+|---------|---------|----------------------|--------------|-----------|--------|
+| `contamination="auto"` | 1,968 | 83 | 1,885 | 4.2% | 84.7% |
+| **Top 0.5% cutoff** | **303** | **51** | **252** | **16.8%** | **52.0%** |
+
+The stricter cutoff removes most false alarms but misses more fraud. The best choice depends on the cost of a missed fraud compared with a false alarm. The first version was also trained on more data (227,845 transactions), because it had no validation set.
+
+### Model Comparison
+
+One-Class SVM was tested with the same split and the same 0.5% cutoff method. Because it is slow on large data, it was trained on a random sample of 10,000 transactions.
+
+| Model | Fraud caught | False alarms | Precision | Recall | F1 Score | Average Precision |
+|-------|--------------|--------------|-----------|--------|----------|-------------------|
+| Isolation Forest | 51 | 252 | 16.8% | 52.0% | 25.4% | 0.179 |
+| **One-Class SVM** | **62** | **240** | **20.5%** | **63.3%** | **31.0%** | **0.335** |
 
 ---
 
-## 🛠️ Technologies Used
+## Key Findings
 
-* Python
-* Pandas
-* NumPy
-* Matplotlib
-* Scikit-learn
-* Jupyter Notebook / VS Code
+- Fraud is very rare: about 0.17% of all transactions.
+- Features such as V4, V12, V14 and V17 differ clearly between fraud and normal transactions.
+- Choosing the threshold reduced false alarms from 1,885 to 252, at the cost of lower recall.
+- One-Class SVM performed better than Isolation Forest in this experiment.
 
 ---
 
-## 📁 Project Structure
+## Limitations and Future Work
 
-```text
-Anomaly-Detection/
-│
-├── anomalyDetection.ipynb
-├── creditcard.csv
-└── README.md
-```
-
-> The dataset may be excluded from the GitHub repository due to its size and downloaded directly from Kaggle instead.
+- Both models still miss many fraud cases and raise several false alarms for each one caught.
+- The 0.5% cutoff is a fixed choice. Other values could be compared on the validation set.
+- Model settings were not tuned, and One-Class SVM was tested on only one training sample.
+- Local Outlier Factor and other scaling methods could be tried.
 
 ---
 
-## 🚀 Possible Improvements
+## Technologies Used
 
-Future improvements could include:
-
-* Tuning the Isolation Forest `contamination` parameter
-* Comparing Isolation Forest with **One-Class SVM**
-* Experimenting with alternative scaling techniques
-* Analyzing the characteristics of detected anomalies in greater detail
-* Comparing precision, recall, and F1-score across different anomaly detection approaches
+- Python
+- NumPy and Pandas
+- Matplotlib
+- Scikit-learn
+- Jupyter (ipykernel)
 
 ---
 
-## 🏁 Conclusion
+## Conclusion
 
-This project demonstrates how unsupervised learning can be used to identify potentially fraudulent credit card transactions without exposing the model to fraud labels during training.
-
-Isolation Forest achieved **high recall (84.69%)**, showing that it was able to detect most fraudulent transactions. However, its **low precision (4.22%)** indicates that many normal transactions were also flagged as anomalies.
-
-The results demonstrate an important challenge in real-world fraud detection: detecting rare fraudulent behavior while minimizing false alarms.
-
-Overall, the project shows both the usefulness and limitations of unsupervised anomaly detection when applied to a highly imbalanced financial dataset.
+This project follows a complete anomaly detection workflow: exploration, visualization, preprocessing, training, threshold selection, evaluation and comparison. It shows that unsupervised models can find a good share of fraud without seeing any labels, but the number of missed cases and false alarms means they are not enough on their own.
